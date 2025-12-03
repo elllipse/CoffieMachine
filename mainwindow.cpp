@@ -1,187 +1,396 @@
 #include "mainwindow.h"
 
+// ==================== DrinkSettings методы ====================
+QString DrinkSettings::show_settings() const {
+    return QString("Крепость: %1, Температура: %2°C, Сахар: %3 ложек")
+           .arg(strength).arg(temperature).arg(sugar_amount);
+}
+
+void DrinkSettings::apply_settings(Recipe& recipe) const {
+    // Добавляем сахар если нужно
+    if (sugar_amount > 0) {
+        DryIngredient sugar;
+        sugar.set_dry_value("Сахар", 3 * sugar_amount); // 3 сек на ложку
+        recipe.dry_ingredients.push_back(sugar);
+    }
+
+    // Настраиваем температуру (влияет на время нагрева)
+    for (auto& ing : recipe.wet_ingredients) {
+        int base_time = ing.get_heating_time();
+        int temp_factor = (temperature - 75) / 5; // каждые 5 градусов +1 сек
+        ing.set_wet_value(ing.get_name(), base_time + temp_factor);
+    }
+}
+
+// ==================== CoffeeMachine методы ====================
+void CoffeeMachine::initialize_recipes() {
+    add_standard_coffee_with_milk();
+    add_standard_raff();
+    add_standard_espresso();
+}
+
+void CoffeeMachine::add_standard_coffee_with_milk() {
+    Recipe coffee_with_milk("Кофе с молоком", "Нежный кофейный напиток с молоком");
+
+    DryIngredient coffee_beans;
+    coffee_beans.set_dry_value("Кофейные зерна", 15);
+    coffee_with_milk.dry_ingredients.push_back(coffee_beans);
+
+    WetIngredient milk;
+    milk.set_wet_value("Молоко", 20);
+    coffee_with_milk.wet_ingredients.push_back(milk);
+
+    recipes[1] = coffee_with_milk;
+}
+
+void CoffeeMachine::add_standard_raff() {
+    Recipe raff("Раф кофе", "Сладкий кофейный напиток со сливками и сиропом");
+
+    DryIngredient raff_beans;
+    raff_beans.set_dry_value("Кофейные зерна", 12);
+    raff.dry_ingredients.push_back(raff_beans);
+
+    WetIngredient cream;
+    cream.set_wet_value("Сливки", 15);
+    raff.wet_ingredients.push_back(cream);
+
+    WetIngredient syrup;
+    syrup.set_wet_value("Ванильный сироп", 10);
+    raff.wet_ingredients.push_back(syrup);
+
+    recipes[2] = raff;
+}
+
+void CoffeeMachine::add_standard_espresso() {
+    Recipe espresso("Эспрессо", "Классический крепкий кофе");
+
+    DryIngredient esp_beans;
+    esp_beans.set_dry_value("Кофейные зерна", 20);
+    espresso.dry_ingredients.push_back(esp_beans);
+
+    WetIngredient water;
+    water.set_wet_value("Вода", 25);
+    espresso.wet_ingredients.push_back(water);
+
+    recipes[3] = espresso;
+}
+
+QString CoffeeMachine::prepare_recipe(int recipe_number, const DrinkSettings& settings, int& total_time) {
+    auto it = recipes.find(recipe_number);
+    if (it == recipes.end()) {
+        return "Рецепт не найден!";
+    }
+
+    Recipe recipe = it->second;
+    DrinkSettings temp_settings = settings;
+    temp_settings.apply_settings(recipe);
+
+    int dry_time = 0;
+    int wet_time = 0;
+
+    // Обработка сухих ингредиентов
+    for (const auto& dry : recipe.dry_ingredients) {
+        dry_time += dry.get_grinding_time();
+    }
+
+    // Обработка мокрых ингредиентов
+    for (const auto& wet : recipe.wet_ingredients) {
+        wet_time += wet.get_heating_time();
+    }
+
+    total_time = calculate_total_preparation_time(dry_time, wet_time);
+    return build_preparation_result(recipe, settings, dry_time, wet_time, total_time);
+}
+
+int CoffeeMachine::calculate_total_preparation_time(int dry_time, int wet_time) const {
+    return dry_time + wet_time + 10; // +10 сек на смешивание
+}
+
+QString CoffeeMachine::build_preparation_result(const Recipe& recipe, const DrinkSettings& settings,
+                                               int dry_time, int wet_time, int total_time) const {
+    QString result;
+
+    result += "=== Приготовление: " + recipe.name + " ===\n";
+    result += "С настройками: " + settings.show_settings() + "\n";
+    result += "Описание: " + recipe.description + "\n\n";
+    result += "Ингредиенты:\n";
+
+    // Сухие ингредиенты
+    for (const auto& dry : recipe.dry_ingredients) {
+        result += dry.show() + "\n";
+    }
+
+    // Мокрые ингредиенты
+    for (const auto& wet : recipe.wet_ingredients) {
+        result += wet.show() + "\n";
+    }
+
+    result += "\nПроцесс приготовления...\n";
+    result += "Измельчение: " + QString::number(dry_time) + " сек\n";
+    result += "Нагрев: " + QString::number(wet_time) + " сек\n";
+    result += "Смешивание: 10 сек\n";
+    result += "Общее время приготовления: " + QString::number(total_time) + " сек\n";
+    result += "Ваш " + recipe.name + " готов! Приятного аппетита!\n";
+
+    return result;
+}
+
+QMap<int, QString> CoffeeMachine::get_standard_recipes() const {
+    QMap<int, QString> standard;
+    for (int i = 1; i <= 3; i++) {
+        auto it = recipes.find(i);
+        if (it != recipes.end()) {
+            standard[i] = it->second.name;
+        }
+    }
+    return standard;
+}
+
+QMap<int, QString> CoffeeMachine::get_custom_recipes() const {
+    QMap<int, QString> custom;
+    for (int i = 100; i < next_recipe_id; i++) {
+        auto it = recipes.find(i);
+        if (it != recipes.end()) {
+            custom[i] = it->second.name + " (пользовательский)";
+        }
+    }
+    return custom;
+}
+
+QString CoffeeMachine::create_custom_recipe(const QString& name, const QString& description,
+                                          const QList<QPair<QString, int>>& dry_ingredients,
+                                          const QList<QPair<QString, int>>& wet_ingredients) {
+    Recipe custom(name, description);
+
+    // Добавление сухих ингредиентов
+    for (const auto& ing : dry_ingredients) {
+        DryIngredient dry;
+        dry.set_dry_value(ing.first, ing.second);
+        custom.dry_ingredients.push_back(dry);
+    }
+
+    // Добавление мокрых ингредиентов
+    for (const auto& ing : wet_ingredients) {
+        WetIngredient wet;
+        wet.set_wet_value(ing.first, ing.second);
+        custom.wet_ingredients.push_back(wet);
+    }
+
+    recipes[next_recipe_id] = custom;
+    QString result = QString("Рецепт '%1' создан с ID: %2").arg(name).arg(next_recipe_id);
+    next_recipe_id++;
+    return result;
+}
+
+Recipe CoffeeMachine::get_recipe(int id) const {
+    auto it = recipes.find(id);
+    if (it != recipes.end()) {
+        return it->second;
+    }
+    return Recipe();
+}
+
+// ==================== MainWindow методы ====================
 MainWindow::MainWindow(QWidget *parent)
-    : QMainWindow(parent)
-    , preparationTime(0)
-    , currentProgress(0)
+    : QMainWindow(parent),
+      preparation_time(0),
+      current_progress(0)
 {
     machine.initialize_recipes();
-    setupUI();
+    setup_ui();
 }
 
 MainWindow::~MainWindow()
 {
 }
 
-void MainWindow::setupUI()
+void MainWindow::setup_ui()
 {
     setWindowTitle("Кофемашина");
     setFixedSize(800, 600);
 
-    // Создаем центральный виджет и layout
-    QWidget *centralWidget = new QWidget(this);
-    setCentralWidget(centralWidget);
+    QWidget *central_widget = new QWidget(this);
+    setCentralWidget(central_widget);
 
-    QVBoxLayout *mainLayout = new QVBoxLayout(centralWidget);
+    QVBoxLayout *main_layout = new QVBoxLayout(central_widget);
+    tab_widget = new QTabWidget(this);
+    main_layout->addWidget(tab_widget);
 
-    // Создаем табы
-    tabWidget = new QTabWidget(this);
-    mainLayout->addWidget(tabWidget);
+    setup_standard_tab();
+    setup_custom_tab();
+    setup_create_tab();
+    setup_settings_tab();
 
-    // === ВКЛАДКА 1: Стандартные напитки ===
-    QWidget *standardTab = new QWidget();
-    QVBoxLayout *standardLayout = new QVBoxLayout(standardTab);
+    progress_bar = new QProgressBar();
+    progress_bar->setVisible(false);
+    main_layout->addWidget(progress_bar);
 
-    QLabel *standardLabel = new QLabel("Выберите стандартный напиток:");
-    standardLayout->addWidget(standardLabel);
+    progress_timer = new QTimer(this);
 
-    standardRecipesList = new QListWidget();
-    QMap<int, QString> standardRecipes = machine.get_standard_recipes();
-    for (auto it = standardRecipes.begin(); it != standardRecipes.end(); ++it) {
-        QListWidgetItem *item = new QListWidgetItem(it.value());
-        item->setData(Qt::UserRole, it.key());
-        standardRecipesList->addItem(item);
-    }
-    standardLayout->addWidget(standardRecipesList);
-
-    recipeInfoText = new QTextEdit();
-    recipeInfoText->setReadOnly(true);
-    recipeInfoText->setMaximumHeight(150);
-    standardLayout->addWidget(recipeInfoText);
-
-    prepareStandardBtn = new QPushButton("Приготовить выбранный напиток");
-    standardLayout->addWidget(prepareStandardBtn);
-
-    // === ВКЛАДКА 2: Кастомные напитки ===
-    QWidget *customTab = new QWidget();
-    QVBoxLayout *customLayout = new QVBoxLayout(customTab);
-
-    QLabel *customLabel = new QLabel("Выберите кастомный напиток:");
-    customLayout->addWidget(customLabel);
-
-    customRecipesList = new QListWidget();
-    customLayout->addWidget(customRecipesList);
-
-    prepareCustomBtn = new QPushButton("Приготовить выбранный напиток");
-    customLayout->addWidget(prepareCustomBtn);
-
-    // === ВКЛАДКА 3: Создание рецепта ===
-    QWidget *createTab = new QWidget();
-    QGridLayout *createLayout = new QGridLayout(createTab);
-
-    createLayout->addWidget(new QLabel("Название рецепта:"), 0, 0);
-    recipeNameEdit = new QLineEdit();
-    createLayout->addWidget(recipeNameEdit, 0, 1);
-
-    createLayout->addWidget(new QLabel("Описание:"), 1, 0);
-    recipeDescEdit = new QTextEdit();
-    recipeDescEdit->setMaximumHeight(80);
-    createLayout->addWidget(recipeDescEdit, 1, 1);
-
-    // Группа для добавления ингредиентов
-    QGroupBox *ingredientsGroup = new QGroupBox("Добавить ингредиент");
-    QHBoxLayout *ingredientsLayout = new QHBoxLayout(ingredientsGroup);
-
-    ingredientsLayout->addWidget(new QLabel("Тип:"));
-    ingredientTypeCombo = new QComboBox();
-    ingredientTypeCombo->addItems({"Сухой", "Мокрый"});
-    ingredientsLayout->addWidget(ingredientTypeCombo);
-
-    ingredientsLayout->addWidget(new QLabel("Название:"));
-    ingredientNameEdit = new QLineEdit();
-    ingredientsLayout->addWidget(ingredientNameEdit);
-
-    ingredientsLayout->addWidget(new QLabel("Время (сек):"));
-    ingredientTimeSpin = new QSpinBox();
-    ingredientTimeSpin->setRange(1, 60);
-    ingredientsLayout->addWidget(ingredientTimeSpin);
-
-    addIngredientBtn = new QPushButton("Добавить");
-    ingredientsLayout->addWidget(addIngredientBtn);
-
-    createLayout->addWidget(ingredientsGroup, 2, 0, 1, 2);
-
-    // Списки ингредиентов
-    QHBoxLayout *ingredientsListsLayout = new QHBoxLayout();
-
-    QVBoxLayout *dryLayout = new QVBoxLayout();
-    dryLayout->addWidget(new QLabel("Сухие ингредиенты:"));
-    dryIngredientsList = new QListWidget();
-    dryLayout->addWidget(dryIngredientsList);
-
-    QVBoxLayout *wetLayout = new QVBoxLayout();
-    wetLayout->addWidget(new QLabel("Мокрые ингредиенты:"));
-    wetIngredientsList = new QListWidget();
-    wetLayout->addWidget(wetIngredientsList);
-
-    ingredientsListsLayout->addLayout(dryLayout);
-    ingredientsListsLayout->addLayout(wetLayout);
-
-    createLayout->addLayout(ingredientsListsLayout, 3, 0, 1, 2);
-
-    createRecipeBtn = new QPushButton("Создать рецепт");
-    createLayout->addWidget(createRecipeBtn, 4, 0, 1, 2);
-
-    // === ВКЛАДКА 4: Настройки ===
-    QWidget *settingsTab = new QWidget();
-    QGridLayout *settingsLayout = new QGridLayout(settingsTab);
-
-    settingsLayout->addWidget(new QLabel("Крепость:"), 0, 0);
-    strengthCombo = new QComboBox();
-    strengthCombo->addItems({"слабый", "средний", "крепкий"});
-    strengthCombo->setCurrentText("средний");
-    settingsLayout->addWidget(strengthCombo, 0, 1);
-
-    settingsLayout->addWidget(new QLabel("Температура (°C):"), 1, 0);
-    temperatureSpin = new QSpinBox();
-    temperatureSpin->setRange(60, 90);
-    temperatureSpin->setValue(75);
-    settingsLayout->addWidget(temperatureSpin, 1, 1);
-
-    settingsLayout->addWidget(new QLabel("Сахар (ложек):"), 2, 0);
-    sugarSpin = new QSpinBox();
-    sugarSpin->setRange(0, 5);
-    sugarSpin->setValue(0);
-    settingsLayout->addWidget(sugarSpin, 2, 1);
-
-    // Прогресс бар
-    progressBar = new QProgressBar();
-    progressBar->setVisible(false);
-    mainLayout->addWidget(progressBar);
-
-    progressTimer = new QTimer(this);
-
-    // Добавляем табы
-    tabWidget->addTab(standardTab, "Стандартные напитки");
-    tabWidget->addTab(customTab, "Кастомные напитки");
-    tabWidget->addTab(createTab, "Создать рецепт");
-    tabWidget->addTab(settingsTab, "Настройки");
-
-    // Подключаем сигналы
-    connect(standardRecipesList, &QListWidget::itemSelectionChanged, this, &MainWindow::on_standardRecipeSelected);
-    connect(prepareStandardBtn, &QPushButton::clicked, this, &MainWindow::onPrepareStandardDrinkClicked);
-    connect(prepareCustomBtn, &QPushButton::clicked, this, &MainWindow::onPrepareCustomDrinkClicked);
-    connect(addIngredientBtn, &QPushButton::clicked, this, &MainWindow::on_addIngredientClicked);
-    connect(createRecipeBtn, &QPushButton::clicked, this, &MainWindow::onCreateRecipeClicked);
-    connect(strengthCombo, &QComboBox::currentTextChanged, this, &MainWindow::on_settingsChanged);
-    connect(temperatureSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, &MainWindow::on_settingsChanged);
-    connect(sugarSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, &MainWindow::on_settingsChanged);
-    connect(progressTimer, &QTimer::timeout, this, &MainWindow::updateProgress);
-
-    // Обновляем список кастомных рецептов
-    refreshCustomRecipes();
-    on_settingsChanged();
+    connect_signals();
+    refresh_custom_recipes();
+    on_settings_changed();
 }
 
-void MainWindow::on_standardRecipeSelected()
-{
-    QList<QListWidgetItem*> selected = standardRecipesList->selectedItems();
+void MainWindow::setup_standard_tab() {
+    QWidget *standard_tab = new QWidget();
+    QVBoxLayout *standard_layout = new QVBoxLayout(standard_tab);
+
+    QLabel *standard_label = new QLabel("Выберите стандартный напиток:");
+    standard_layout->addWidget(standard_label);
+
+    standard_recipes_list = new QListWidget();
+    QMap<int, QString> standard_recipes = machine.get_standard_recipes();
+    for (auto it = standard_recipes.begin(); it != standard_recipes.end(); ++it) {
+        QListWidgetItem *item = new QListWidgetItem(it.value());
+        item->setData(Qt::UserRole, it.key());
+        standard_recipes_list->addItem(item);
+    }
+    standard_layout->addWidget(standard_recipes_list);
+
+    recipe_info_text = new QTextEdit();
+    recipe_info_text->setReadOnly(true);
+    recipe_info_text->setMaximumHeight(150);
+    standard_layout->addWidget(recipe_info_text);
+
+    prepare_standard_btn = new QPushButton("Приготовить выбранный напиток");
+    standard_layout->addWidget(prepare_standard_btn);
+
+    tab_widget->addTab(standard_tab, "Стандартные напитки");
+}
+
+void MainWindow::setup_custom_tab() {
+    QWidget *custom_tab = new QWidget();
+    QVBoxLayout *custom_layout = new QVBoxLayout(custom_tab);
+
+    QLabel *custom_label = new QLabel("Выберите кастомный напиток:");
+    custom_layout->addWidget(custom_label);
+
+    custom_recipes_list = new QListWidget();
+    custom_layout->addWidget(custom_recipes_list);
+
+    prepare_custom_btn = new QPushButton("Приготовить выбранный напиток");
+    custom_layout->addWidget(prepare_custom_btn);
+
+    tab_widget->addTab(custom_tab, "Кастомные напитки");
+}
+
+void MainWindow::setup_create_tab() {
+    QWidget *create_tab = new QWidget();
+    QGridLayout *create_layout = new QGridLayout(create_tab);
+
+    create_layout->addWidget(new QLabel("Название рецепта:"), 0, 0);
+    recipe_name_edit = new QLineEdit();
+    create_layout->addWidget(recipe_name_edit, 0, 1);
+
+    create_layout->addWidget(new QLabel("Описание:"), 1, 0);
+    recipe_desc_edit = new QTextEdit();
+    recipe_desc_edit->setMaximumHeight(80);
+    create_layout->addWidget(recipe_desc_edit, 1, 1);
+
+    QGroupBox *ingredients_group = new QGroupBox("Добавить ингредиент");
+    QHBoxLayout *ingredients_layout = new QHBoxLayout(ingredients_group);
+
+    ingredients_layout->addWidget(new QLabel("Тип:"));
+    ingredient_type_combo = new QComboBox();
+    ingredient_type_combo->addItems({"Сухой", "Мокрый"});
+    ingredients_layout->addWidget(ingredient_type_combo);
+
+    ingredients_layout->addWidget(new QLabel("Название:"));
+    ingredient_name_edit = new QLineEdit();
+    ingredients_layout->addWidget(ingredient_name_edit);
+
+    ingredients_layout->addWidget(new QLabel("Время (сек):"));
+    ingredient_time_spin = new QSpinBox();
+    ingredient_time_spin->setRange(1, 60);
+    ingredients_layout->addWidget(ingredient_time_spin);
+
+    add_ingredient_btn = new QPushButton("Добавить");
+    ingredients_layout->addWidget(add_ingredient_btn);
+
+    create_layout->addWidget(ingredients_group, 2, 0, 1, 2);
+
+    QHBoxLayout *ingredients_lists_layout = new QHBoxLayout();
+
+    QVBoxLayout *dry_layout = new QVBoxLayout();
+    dry_layout->addWidget(new QLabel("Сухие ингредиенты:"));
+    dry_ingredients_list = new QListWidget();
+    dry_layout->addWidget(dry_ingredients_list);
+
+    QVBoxLayout *wet_layout = new QVBoxLayout();
+    wet_layout->addWidget(new QLabel("Мокрые ингредиенты:"));
+    wet_ingredients_list = new QListWidget();
+    wet_layout->addWidget(wet_ingredients_list);
+
+    ingredients_lists_layout->addLayout(dry_layout);
+    ingredients_lists_layout->addLayout(wet_layout);
+
+    create_layout->addLayout(ingredients_lists_layout, 3, 0, 1, 2);
+
+    create_recipe_btn = new QPushButton("Создать рецепт");
+    create_layout->addWidget(create_recipe_btn, 4, 0, 1, 2);
+
+    tab_widget->addTab(create_tab, "Создать рецепт");
+}
+
+void MainWindow::setup_settings_tab() {
+    QWidget *settings_tab = new QWidget();
+    QGridLayout *settings_layout = new QGridLayout(settings_tab);
+
+    settings_layout->addWidget(new QLabel("Крепость:"), 0, 0);
+    strength_combo = new QComboBox();
+    strength_combo->addItems({"слабый", "средний", "крепкий"});
+    strength_combo->setCurrentText("средний");
+    settings_layout->addWidget(strength_combo, 0, 1);
+
+    settings_layout->addWidget(new QLabel("Температура (°C):"), 1, 0);
+    temperature_spin = new QSpinBox();
+    temperature_spin->setRange(60, 90);
+    temperature_spin->setValue(75);
+    settings_layout->addWidget(temperature_spin, 1, 1);
+
+    settings_layout->addWidget(new QLabel("Сахар (ложек):"), 2, 0);
+    sugar_spin = new QSpinBox();
+    sugar_spin->setRange(0, 5);
+    sugar_spin->setValue(0);
+    settings_layout->addWidget(sugar_spin, 2, 1);
+
+    tab_widget->addTab(settings_tab, "Настройки");
+}
+
+void MainWindow::connect_signals() {
+    connect(standard_recipes_list, &QListWidget::itemSelectionChanged,
+            this, &MainWindow::on_standard_recipe_selected);
+    connect(prepare_standard_btn, &QPushButton::clicked,
+            this, &MainWindow::on_prepare_standard_drink_clicked);
+    connect(prepare_custom_btn, &QPushButton::clicked,
+            this, &MainWindow::on_prepare_custom_drink_clicked);
+    connect(add_ingredient_btn, &QPushButton::clicked,
+            this, &MainWindow::on_add_ingredient_clicked);
+    connect(create_recipe_btn, &QPushButton::clicked,
+            this, &MainWindow::on_create_recipe_clicked);
+    connect(strength_combo, &QComboBox::currentTextChanged,
+            this, &MainWindow::on_settings_changed);
+    connect(temperature_spin, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, &MainWindow::on_settings_changed);
+    connect(sugar_spin, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, &MainWindow::on_settings_changed);
+    connect(progress_timer, &QTimer::timeout,
+            this, &MainWindow::update_progress);
+}
+
+void MainWindow::on_standard_recipe_selected() {
+    QList<QListWidgetItem*> selected = standard_recipes_list->selectedItems();
     if (selected.isEmpty()) return;
 
-    int recipeId = selected.first()->data(Qt::UserRole).toInt();
-    Recipe recipe = machine.get_recipe(recipeId);
+    int recipe_id = selected.first()->data(Qt::UserRole).toInt();
+    Recipe recipe = machine.get_recipe(recipe_id);
+    recipe_info_text->setText(build_recipe_info_text(recipe));
+}
 
-    QString info = QString("Название: %1\nОписание: %2\n\nИнгредиенты:\n").arg(recipe.name).arg(recipe.description);
+QString MainWindow::build_recipe_info_text(const Recipe& recipe) const {
+    QString info = QString("Название: %1\nОписание: %2\n\nИнгредиенты:\n")
+                   .arg(recipe.name).arg(recipe.description);
 
     for (const auto& dry : recipe.dry_ingredients) {
         info += dry.show() + "\n";
@@ -190,146 +399,133 @@ void MainWindow::on_standardRecipeSelected()
         info += wet.show() + "\n";
     }
 
-    recipeInfoText->setText(info);
+    return info;
 }
 
-void MainWindow::refreshCustomRecipes()
-{
-    customRecipesList->clear();
-    QMap<int, QString> customRecipes = machine.get_custom_recipes();
-    for (auto it = customRecipes.begin(); it != customRecipes.end(); ++it) {
+void MainWindow::refresh_custom_recipes() {
+    custom_recipes_list->clear();
+    QMap<int, QString> custom_recipes = machine.get_custom_recipes();
+    for (auto it = custom_recipes.begin(); it != custom_recipes.end(); ++it) {
         QListWidgetItem *item = new QListWidgetItem(it.value());
         item->setData(Qt::UserRole, it.key());
-        customRecipesList->addItem(item);
+        custom_recipes_list->addItem(item);
     }
 }
 
-void MainWindow::on_customRecipeSelected()
-{
-    refreshCustomRecipes();
+void MainWindow::on_custom_recipe_selected() {
+    refresh_custom_recipes();
 }
 
-void MainWindow::on_addIngredientClicked()
-{
-    QString name = ingredientNameEdit->text().trimmed();
-    int time = ingredientTimeSpin->value();
-    QString type = ingredientTypeCombo->currentText();
+void MainWindow::on_add_ingredient_clicked() {
+    QString name = ingredient_name_edit->text().trimmed();
+    int time = ingredient_time_spin->value();
+    QString type = ingredient_type_combo->currentText();
 
     if (name.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Введите название ингредиента");
         return;
     }
 
-    QString displayText = QString("%1 (%2 сек)").arg(name).arg(time);
+    QString display_text = QString("%1 (%2 сек)").arg(name).arg(time);
 
     if (type == "Сухой") {
-        dryIngredientsList->addItem(displayText);
+        dry_ingredients_list->addItem(display_text);
     } else {
-        wetIngredientsList->addItem(displayText);
+        wet_ingredients_list->addItem(display_text);
     }
 
-    ingredientNameEdit->clear();
-    ingredientNameEdit->setFocus();
+    ingredient_name_edit->clear();
+    ingredient_name_edit->setFocus();
 }
 
-void MainWindow::onCreateRecipeClicked()
-{
-    QString name = recipeNameEdit->text().trimmed();
-    QString description = recipeDescEdit->toPlainText().trimmed();
+void MainWindow::on_create_recipe_clicked() {
+    QString name = recipe_name_edit->text().trimmed();
+    QString description = recipe_desc_edit->toPlainText().trimmed();
 
     if (name.isEmpty() || description.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Заполните название и описание рецепта");
         return;
     }
 
-    // Собираем сухие ингредиенты
-    QList<QPair<QString, int>> dryIngredients;
-    for (int i = 0; i < dryIngredientsList->count(); ++i) {
-        QString text = dryIngredientsList->item(i)->text();
-        QString ingName = text.split(" (").first();
+    QList<QPair<QString, int>> dry_ingredients;
+    for (int i = 0; i < dry_ingredients_list->count(); ++i) {
+        QString text = dry_ingredients_list->item(i)->text();
+        QString ing_name = text.split(" (").first();
         int time = text.split(" (").last().split(" сек)").first().toInt();
-        dryIngredients.append(qMakePair(ingName, time));
+        dry_ingredients.append(qMakePair(ing_name, time));
     }
 
-    // Собираем мокрые ингредиенты
-    QList<QPair<QString, int>> wetIngredients;
-    for (int i = 0; i < wetIngredientsList->count(); ++i) {
-        QString text = wetIngredientsList->item(i)->text();
-        QString ingName = text.split(" (").first();
+    QList<QPair<QString, int>> wet_ingredients;
+    for (int i = 0; i < wet_ingredients_list->count(); ++i) {
+        QString text = wet_ingredients_list->item(i)->text();
+        QString ing_name = text.split(" (").first();
         int time = text.split(" (").last().split(" сек)").first().toInt();
-        wetIngredients.append(qMakePair(ingName, time));
+        wet_ingredients.append(qMakePair(ing_name, time));
     }
 
-    QString result = machine.create_custom_recipe(name, description, dryIngredients, wetIngredients);
+    QString result = machine.create_custom_recipe(name, description, dry_ingredients, wet_ingredients);
     QMessageBox::information(this, "Успех", result);
 
-    // Очищаем форму
-    recipeNameEdit->clear();
-    recipeDescEdit->clear();
-    dryIngredientsList->clear();
-    wetIngredientsList->clear();
+    recipe_name_edit->clear();
+    recipe_desc_edit->clear();
+    dry_ingredients_list->clear();
+    wet_ingredients_list->clear();
 
-    // Обновляем список кастомных рецептов
-    refreshCustomRecipes();
+    refresh_custom_recipes();
 }
 
-void MainWindow::onPrepareStandardDrinkClicked()
-{
-    QList<QListWidgetItem*> selected = standardRecipesList->selectedItems();
+void MainWindow::on_prepare_standard_drink_clicked() {
+    QList<QListWidgetItem*> selected = standard_recipes_list->selectedItems();
     if (selected.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Выберите рецепт");
         return;
     }
 
-    int recipeId = selected.first()->data(Qt::UserRole).toInt();
-    int totalTime = 0;
-    QString result = machine.prepare_recipe(recipeId, currentSettings, totalTime);
+    int recipe_id = selected.first()->data(Qt::UserRole).toInt();
+    int total_time = 0;
+    QString result = machine.prepare_recipe(recipe_id, current_settings, total_time);
 
     QMessageBox::information(this, "Приготовление напитка", result);
-    showPreparationProgress(totalTime);
+    show_preparation_progress(total_time);
 }
 
-void MainWindow::onPrepareCustomDrinkClicked()
-{
-    QList<QListWidgetItem*> selected = customRecipesList->selectedItems();
+void MainWindow::on_prepare_custom_drink_clicked() {
+    QList<QListWidgetItem*> selected = custom_recipes_list->selectedItems();
     if (selected.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Выберите рецепт");
         return;
     }
 
-    int recipeId = selected.first()->data(Qt::UserRole).toInt();
-    int totalTime = 0;
-    QString result = machine.prepare_recipe(recipeId, currentSettings, totalTime);
+    int recipe_id = selected.first()->data(Qt::UserRole).toInt();
+    int total_time = 0;
+    QString result = machine.prepare_recipe(recipe_id, current_settings, total_time);
 
     QMessageBox::information(this, "Приготовление напитка", result);
-    showPreparationProgress(totalTime);
+    show_preparation_progress(total_time);
 }
 
-void MainWindow::on_settingsChanged()
-{
-    currentSettings.set_strength(strengthCombo->currentText());
-    currentSettings.set_temperature(temperatureSpin->value());
-    currentSettings.set_sugar(sugarSpin->value());
+void MainWindow::on_settings_changed() {
+    current_settings.set_strength(strength_combo->currentText());
+    current_settings.set_temperature(temperature_spin->value());
+    current_settings.set_sugar(sugar_spin->value());
 }
 
-void MainWindow::showPreparationProgress(int totalTime)
-{
-    preparationTime = totalTime;
-    currentProgress = 0;
-    progressBar->setVisible(true);
-    progressBar->setRange(0, totalTime);
-    progressBar->setValue(0);
-    progressTimer->start(1000); // Обновляем каждую секунду
+void MainWindow::show_preparation_progress(int total_time) {
+    preparation_time = total_time;
+    current_progress = 0;
+    progress_bar->setVisible(true);
+    progress_bar->setRange(0, total_time);
+    progress_bar->setValue(0);
+    progress_timer->start(1000); // Обновляем каждую секунду
 }
 
-void MainWindow::updateProgress()
-{
-    currentProgress++;
-    progressBar->setValue(currentProgress);
+void MainWindow::update_progress() {
+    current_progress++;
+    progress_bar->setValue(current_progress);
 
-    if (currentProgress >= preparationTime) {
-        progressTimer->stop();
-        progressBar->setVisible(false);
+    if (current_progress >= preparation_time) {
+        progress_timer->stop();
+        progress_bar->setVisible(false);
         QMessageBox::information(this, "Готово", "Напиток готов! Приятного аппетита!");
     }
 }
